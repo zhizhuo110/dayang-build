@@ -48,10 +48,18 @@ jobs:
       - name: 没有明文凭据
         run: |
           set -e
-          if grep -RniE '(ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY|ssh-ed25519 AAAA)' .github README.md 2>/dev/null; then
-            echo "::error::公开壳里出现疑似凭据"
-            exit 1
+          # 只扫数据文件：workflow 本身必然出现「ghp_」「ssh-ed25519」这些字样的正则，
+          # 扫它等于自己咬自己；workflow 里也放不了真凭据（值只能来自 Secrets）。
+          # 正则要求「像真的」：token 主体 20 位以上，公钥要带 OpenSSH 的 key 头。
+          bad='(ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY|ssh-ed25519 AAAAC3Nza)'
+          files=$(git ls-files | grep -v '^\.github/workflows/' || true)
+          if [ -n "$files" ]; then
+            if echo "$files" | tr '\n' '\0' | xargs -0 grep -niE "$bad"; then
+              echo "::error::公开壳里出现疑似凭据"
+              exit 1
+            fi
           fi
+          echo "扫描通过：$([ -n "$files" ] && echo "$files" | tr '\n' ' ' || echo '无数据文件')"
 
   build:
     needs: guard
